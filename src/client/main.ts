@@ -25,7 +25,8 @@ import { ChatUI, filterIncomingText, type ChatPhase } from "./ui";
 import { ChatSocket } from "./ws";
 
 const LOCAL_TYPING_IDLE_MS = 2500;
-const REMOTE_TYPING_TIMEOUT_MS = 4000;
+const LOCAL_TYPING_HEARTBEAT_MS = 2000;
+const REMOTE_TYPING_TIMEOUT_MS = 4500;
 const CLIENT_SKIP_COOLDOWN_MS = 2000;
 const TURNSTILE_SCRIPT_URL =
   "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
@@ -91,6 +92,7 @@ class ChatApp {
   private tokenWaiter: ((token: string | null) => void) | null = null;
 
   private isSendingTyping = false;
+  private lastTypingSentAt = 0;
   private localTypingTimer: number | null = null;
   private remoteTypingTimer: number | null = null;
   private lastSkipAt = 0;
@@ -809,8 +811,10 @@ class ChatApp {
       return;
     }
 
-    if (!this.isSendingTyping) {
+    const now = Date.now();
+    if (!this.isSendingTyping || now - this.lastTypingSentAt >= LOCAL_TYPING_HEARTBEAT_MS) {
       this.isSendingTyping = true;
+      this.lastTypingSentAt = now;
       this.socket.send({ type: "typing", active: true });
     }
 
@@ -829,6 +833,7 @@ class ChatApp {
     }
     if (this.isSendingTyping) {
       this.isSendingTyping = false;
+      this.lastTypingSentAt = 0;
       if (this.phase === "matched") {
         this.socket.send({ type: "typing", active: false });
       }
@@ -867,6 +872,7 @@ class ChatApp {
       this.remoteTypingTimer = null;
     }
     this.isSendingTyping = false;
+    this.lastTypingSentAt = 0;
   }
 
   private resetChatSession(): void {

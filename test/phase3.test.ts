@@ -155,19 +155,28 @@ describe("Fase 3: partner country and hibernation-safe online count", () => {
     expect(countryCodeToFlag("T1")).toBeNull();
     expect(countryCodeToFlag(null)).toBeNull();
 
+    const idInfo = formatPartnerCountry("ID", "id");
+    expect(idInfo.known).toBe(true);
+    expect(idInfo.code).toBe("ID");
+    expect(idInfo.flag).toBe("🇮🇩");
+    expect(idInfo.name).toBe("Indonesia");
+
     const jpId = formatPartnerCountry("JP", "id");
     expect(jpId.known).toBe(true);
+    expect(jpId.code).toBe("JP");
     expect(jpId.flag).toBe("🇯🇵");
     expect(jpId.name).toBe("Jepang");
 
     const jpEn = formatPartnerCountry("JP", "en");
     expect(jpEn.known).toBe(true);
+    expect(jpEn.code).toBe("JP");
     expect(jpEn.flag).toBe("🇯🇵");
     expect(jpEn.name).toBe("Japan");
 
     const unknownId = formatPartnerCountry(null, "id");
     expect(unknownId).toEqual({
       known: false,
+      code: null,
       flag: null,
       name: "Lokasi tidak diketahui",
     });
@@ -175,6 +184,7 @@ describe("Fase 3: partner country and hibernation-safe online count", () => {
     const unknownEn = formatPartnerCountry("XX", "en");
     expect(unknownEn).toEqual({
       known: false,
+      code: null,
       flag: null,
       name: "Unknown location",
     });

@@ -43,8 +43,238 @@ const UNKNOWN_COUNTRIES: ReadonlySet<string> = new Set(["XX", "T1"]);
 
 export interface PartnerCountryDisplay {
   known: boolean;
+  code: string | null;
   flag: string | null;
   name: string;
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+type FlagBands = readonly [string, ...string[]];
+
+const HORIZONTAL_FLAGS: Readonly<Record<string, FlagBands>> = {
+  ID: ["#e11d48", "#ffffff"],
+  MC: ["#e11d48", "#ffffff"],
+  PL: ["#ffffff", "#e11d48"],
+  UA: ["#2563eb", "#facc15"],
+  DE: ["#111111", "#dc2626", "#facc15"],
+  NL: ["#dc2626", "#ffffff", "#1d4ed8"],
+  RU: ["#ffffff", "#2563eb", "#dc2626"],
+  AT: ["#dc2626", "#ffffff", "#dc2626"],
+  HU: ["#dc2626", "#ffffff", "#16a34a"],
+  BG: ["#ffffff", "#16a34a", "#dc2626"],
+  EE: ["#2563eb", "#111111", "#ffffff"],
+  LT: ["#facc15", "#16a34a", "#dc2626"],
+  ES: ["#dc2626", "#facc15", "#facc15", "#dc2626"],
+  TH: ["#dc2626", "#ffffff", "#1e3a8a", "#1e3a8a", "#ffffff", "#dc2626"],
+  AR: ["#60a5fa", "#ffffff", "#60a5fa"],
+  CO: ["#facc15", "#facc15", "#1d4ed8", "#dc2626"],
+  IN: ["#f97316", "#ffffff", "#16a34a"],
+  EG: ["#dc2626", "#ffffff", "#111111"],
+};
+
+const VERTICAL_FLAGS: Readonly<Record<string, FlagBands>> = {
+  FR: ["#1d4ed8", "#ffffff", "#dc2626"],
+  IT: ["#16a34a", "#ffffff", "#dc2626"],
+  BE: ["#111111", "#facc15", "#dc2626"],
+  IE: ["#16a34a", "#ffffff", "#f97316"],
+  NG: ["#16a34a", "#ffffff", "#16a34a"],
+  PE: ["#dc2626", "#ffffff", "#dc2626"],
+  RO: ["#1d4ed8", "#facc15", "#dc2626"],
+  CA: ["#dc2626", "#ffffff", "#ffffff", "#dc2626"],
+  MX: ["#16a34a", "#ffffff", "#dc2626"],
+};
+
+function createSvgEl(tag: string, attrs: Record<string, string>): SVGElement {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    el.setAttribute(k, v);
+  }
+  return el;
+}
+
+export function createCountryFlagSvg(code: string): SVGSVGElement | null {
+  const normalized = code.trim().toUpperCase();
+  const hBands = HORIZONTAL_FLAGS[normalized];
+  const vBands = VERTICAL_FLAGS[normalized];
+
+  const buildBase = (): SVGSVGElement =>
+    createSvgEl("svg", {
+      viewBox: "0 0 24 16",
+      width: "22",
+      height: "15",
+      class: "country-flag-svg",
+      "aria-hidden": "true",
+    }) as SVGSVGElement;
+
+  if (hBands) {
+    const svg = buildBase();
+    const h = 16 / hBands.length;
+    hBands.forEach((fill, idx) => {
+      svg.appendChild(
+        createSvgEl("rect", {
+          x: "0",
+          y: String(idx * h),
+          width: "24",
+          height: String(h + 0.1),
+          fill,
+        }),
+      );
+    });
+    return svg;
+  }
+
+  if (vBands) {
+    const svg = buildBase();
+    const w = 24 / vBands.length;
+    vBands.forEach((fill, idx) => {
+      svg.appendChild(
+        createSvgEl("rect", {
+          x: String(idx * w),
+          y: "0",
+          width: String(w + 0.1),
+          height: "16",
+          fill,
+        }),
+      );
+    });
+    return svg;
+  }
+
+  if (normalized === "JP") {
+    const svg = buildBase();
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "0", width: "24", height: "16", fill: "#ffffff" }));
+    svg.appendChild(createSvgEl("circle", { cx: "12", cy: "8", r: "4.4", fill: "#dc2626" }));
+    return svg;
+  }
+
+  if (normalized === "BD") {
+    const svg = buildBase();
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "0", width: "24", height: "16", fill: "#15803d" }));
+    svg.appendChild(createSvgEl("circle", { cx: "11", cy: "8", r: "4.4", fill: "#dc2626" }));
+    return svg;
+  }
+
+  if (normalized === "SG") {
+    const svg = buildBase();
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "0", width: "24", height: "8", fill: "#e11d48" }));
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "8", width: "24", height: "8", fill: "#ffffff" }));
+    svg.appendChild(createSvgEl("circle", { cx: "5.2", cy: "4", r: "2.4", fill: "#ffffff" }));
+    svg.appendChild(createSvgEl("circle", { cx: "6.2", cy: "4", r: "2.1", fill: "#e11d48" }));
+    return svg;
+  }
+
+  if (normalized === "VN") {
+    const svg = buildBase();
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "0", width: "24", height: "16", fill: "#dc2626" }));
+    svg.appendChild(
+      createSvgEl("polygon", {
+        points: "12,3.5 13.3,7.3 17.3,7.3 14,9.6 15.2,13.3 12,11 8.8,13.3 10,9.6 6.7,7.3 10.7,7.3",
+        fill: "#facc15",
+      }),
+    );
+    return svg;
+  }
+
+  if (normalized === "US" || normalized === "MY") {
+    const svg = buildBase();
+    for (let i = 0; i < 7; i++) {
+      svg.appendChild(
+        createSvgEl("rect", {
+          x: "0",
+          y: String((i * 16) / 7),
+          width: "24",
+          height: String(16 / 7 + 0.1),
+          fill: i % 2 === 0 ? "#dc2626" : "#ffffff",
+        }),
+      );
+    }
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "0", width: "11", height: "9", fill: "#1e3a8a" }));
+    if (normalized === "MY") {
+      svg.appendChild(createSvgEl("circle", { cx: "5.2", cy: "4.5", r: "2.3", fill: "#facc15" }));
+      svg.appendChild(createSvgEl("circle", { cx: "6.1", cy: "4.5", r: "1.9", fill: "#1e3a8a" }));
+    }
+    return svg;
+  }
+
+  if (normalized === "GB") {
+    const svg = buildBase();
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "0", width: "24", height: "16", fill: "#1e3a8a" }));
+    svg.appendChild(createSvgEl("rect", { x: "9.5", y: "0", width: "5", height: "16", fill: "#ffffff" }));
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "5.5", width: "24", height: "5", fill: "#ffffff" }));
+    svg.appendChild(createSvgEl("rect", { x: "10.5", y: "0", width: "3", height: "16", fill: "#dc2626" }));
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "6.5", width: "24", height: "3", fill: "#dc2626" }));
+    return svg;
+  }
+
+  if (normalized === "KR") {
+    const svg = buildBase();
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "0", width: "24", height: "16", fill: "#ffffff" }));
+    svg.appendChild(createSvgEl("circle", { cx: "12", cy: "8", r: "4", fill: "#dc2626" }));
+    svg.appendChild(createSvgEl("path", { d: "M8 8 A4 4 0 0 0 16 8 Z", fill: "#1d4ed8" }));
+    return svg;
+  }
+
+  if (normalized === "BR") {
+    const svg = buildBase();
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "0", width: "24", height: "16", fill: "#16a34a" }));
+    svg.appendChild(createSvgEl("polygon", { points: "12,2 22,8 12,14 2,8", fill: "#facc15" }));
+    svg.appendChild(createSvgEl("circle", { cx: "12", cy: "8", r: "3.2", fill: "#1d4ed8" }));
+    return svg;
+  }
+
+  if (normalized === "PH") {
+    const svg = buildBase();
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "0", width: "24", height: "8", fill: "#1d4ed8" }));
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "8", width: "24", height: "8", fill: "#dc2626" }));
+    svg.appendChild(createSvgEl("polygon", { points: "0,0 10,8 0,16", fill: "#ffffff" }));
+    svg.appendChild(createSvgEl("circle", { cx: "3.5", cy: "8", r: "1.8", fill: "#facc15" }));
+    return svg;
+  }
+
+  if (normalized === "CN") {
+    const svg = buildBase();
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "0", width: "24", height: "16", fill: "#dc2626" }));
+    svg.appendChild(createSvgEl("circle", { cx: "5.5", cy: "5", r: "2.2", fill: "#facc15" }));
+    return svg;
+  }
+
+  if (normalized === "CH") {
+    const svg = buildBase();
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "0", width: "24", height: "16", fill: "#dc2626" }));
+    svg.appendChild(createSvgEl("rect", { x: "10", y: "3", width: "4", height: "10", fill: "#ffffff" }));
+    svg.appendChild(createSvgEl("rect", { x: "7", y: "6", width: "10", height: "4", fill: "#ffffff" }));
+    return svg;
+  }
+
+  if (normalized === "SE") {
+    const svg = buildBase();
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "0", width: "24", height: "16", fill: "#1d4ed8" }));
+    svg.appendChild(createSvgEl("rect", { x: "7", y: "0", width: "3", height: "16", fill: "#facc15" }));
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "6.5", width: "24", height: "3", fill: "#facc15" }));
+    return svg;
+  }
+
+  if (normalized === "TR") {
+    const svg = buildBase();
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "0", width: "24", height: "16", fill: "#dc2626" }));
+    svg.appendChild(createSvgEl("circle", { cx: "9.5", cy: "8", r: "3.6", fill: "#ffffff" }));
+    svg.appendChild(createSvgEl("circle", { cx: "10.8", cy: "8", r: "2.9", fill: "#dc2626" }));
+    return svg;
+  }
+
+  if (normalized === "AU") {
+    const svg = buildBase();
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "0", width: "24", height: "16", fill: "#1e3a8a" }));
+    svg.appendChild(createSvgEl("rect", { x: "4", y: "0", width: "2.5", height: "8", fill: "#ffffff" }));
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "2.8", width: "11", height: "2.5", fill: "#ffffff" }));
+    svg.appendChild(createSvgEl("rect", { x: "4.6", y: "0", width: "1.3", height: "8", fill: "#dc2626" }));
+    svg.appendChild(createSvgEl("rect", { x: "0", y: "3.4", width: "11", height: "1.3", fill: "#dc2626" }));
+    svg.appendChild(createSvgEl("circle", { cx: "18", cy: "11", r: "1.5", fill: "#ffffff" }));
+    return svg;
+  }
+
+  return null;
 }
 
 export function countryCodeToFlag(code: string | null): string | null {
@@ -65,6 +295,7 @@ export function formatPartnerCountry(code: string | null, locale: Locale = "id")
   if (!flag || !code) {
     return {
       known: false,
+      code: null,
       flag: null,
       name: locale === "id" ? "Lokasi tidak diketahui" : "Unknown location",
     };
@@ -82,7 +313,7 @@ export function formatPartnerCountry(code: string | null, locale: Locale = "id")
   } catch {
     name = normalized;
   }
-  return { known: true, flag, name };
+  return { known: true, code: normalized, flag, name };
 }
 
 export function filterIncomingText(text: string, locale: Locale = "id"): string {
@@ -95,6 +326,7 @@ interface Strings {
   appName: string;
   pageTitle: string;
   infoBtn: string;
+  langSwitchLabel: string;
   landingTitle: string;
   landingSubtitle: string;
   rulesHeading: string;
@@ -123,6 +355,7 @@ interface Strings {
   inputPlaceholderWaitKey: string;
   inputPlaceholderIdle: string;
   typingText: string;
+  typingShort: string;
   reportTitle: string;
   reportDesc: string;
   reportReasonLabel: string;
@@ -177,7 +410,8 @@ const DICT: Record<Locale, Strings> = {
   id: {
     appName: "Chat Acak",
     pageTitle: "Chat Acak — Obrolan Anonim Terenkripsi",
-    infoBtn: "Info",
+    infoBtn: "Aturan, Privasi & Aduan",
+    langSwitchLabel: "Bahasa: ID → English",
     landingTitle: "Obrolan teks anonim 1 lawan 1",
     landingSubtitle: "Terhubung dengan orang acak tanpa akun. Pesan dienkripsi end-to-end di perangkatmu dan tidak pernah disimpan.",
     rulesHeading: "Aturan Singkat",
@@ -203,7 +437,7 @@ const DICT: Record<Locale, Strings> = {
     filterBadge: "Filter link & kata kasar aktif",
     blockBtn: "Blokir",
     reportBtn: "Laporkan",
-    skipBtn: "Skip (Esc)",
+    skipBtn: "Skip",
     findAgainBtn: "Cari lagi",
     waitingBtn: "Mencari...",
     sendBtn: "Kirim",
@@ -211,6 +445,7 @@ const DICT: Record<Locale, Strings> = {
     inputPlaceholderWaitKey: "Menyiapkan enkripsi...",
     inputPlaceholderIdle: "Tekan Cari lagi untuk mulai...",
     typingText: "Lawan bicara sedang mengetik...",
+    typingShort: "mengetik...",
     reportTitle: "Laporkan Pengguna",
     reportDesc: "Melaporkan akan segera memutus obrolan ini dan mencegah dipasangkan kembali selama sesi.",
     reportReasonLabel: "Alasan laporan",
@@ -293,7 +528,8 @@ const DICT: Record<Locale, Strings> = {
   en: {
     appName: "Chat Acak",
     pageTitle: "Chat Acak — Anonymous Encrypted Chat",
-    infoBtn: "Info",
+    infoBtn: "Rules, Privacy & Contact",
+    langSwitchLabel: "Language: EN → Indonesia",
     landingTitle: "Anonymous 1-on-1 text chat",
     landingSubtitle: "Meet someone random without an account. Messages are end-to-end encrypted on your device and never stored.",
     rulesHeading: "Quick Rules",
@@ -319,7 +555,7 @@ const DICT: Record<Locale, Strings> = {
     filterBadge: "Link & profanity filter on",
     blockBtn: "Block",
     reportBtn: "Report",
-    skipBtn: "Skip (Esc)",
+    skipBtn: "Skip",
     findAgainBtn: "Find again",
     waitingBtn: "Searching...",
     sendBtn: "Send",
@@ -327,6 +563,7 @@ const DICT: Record<Locale, Strings> = {
     inputPlaceholderWaitKey: "Setting up encryption...",
     inputPlaceholderIdle: "Press Find again to start...",
     typingText: "Stranger is typing...",
+    typingShort: "typing...",
     reportTitle: "Report User",
     reportDesc: "Reporting immediately ends this chat and prevents re-matching during your session.",
     reportReasonLabel: "Reason",
@@ -476,6 +713,10 @@ export class ChatUI {
   private partnerCountryCode: string | null = null;
   private onlineCount: number | null = null;
 
+  private readonly appEl = getEl<HTMLDivElement>("app");
+  private readonly menuBtn = getEl<HTMLButtonElement>("menu-btn");
+  private readonly navDrawer = getEl<HTMLDivElement>("nav-drawer");
+  private readonly drawerStatusGroup = getEl<HTMLDivElement>("drawer-status-group");
   private readonly langToggle = getEl<HTMLButtonElement>("lang-toggle");
   private readonly infoBtn = getEl<HTMLButtonElement>("info-btn");
   private readonly onlinePill = getEl<HTMLDivElement>("online-pill");
@@ -503,12 +744,15 @@ export class ChatUI {
 
   private readonly chatScreen = getEl<HTMLElement>("chat-screen");
   private readonly chatToolbar = getEl<HTMLDivElement>("chat-toolbar");
+  private readonly partnerCountryEl = getEl<HTMLDivElement>("partner-country");
   private readonly countryFlag = getEl<HTMLSpanElement>("country-flag");
   private readonly countryGlobe = getEl<SVGSVGElement>("country-globe");
   private readonly countryName = getEl<HTMLSpanElement>("country-name");
   private readonly blockBtn = getEl<HTMLButtonElement>("block-btn");
   private readonly reportBtn = getEl<HTMLButtonElement>("report-btn");
   private readonly messagesEl = getEl<HTMLDivElement>("messages");
+  private readonly partnerTypingPill = getEl<HTMLDivElement>("partner-typing-pill");
+  private readonly partnerTypingShort = getEl<HTMLSpanElement>("partner-typing-short");
   private readonly typingBar = getEl<HTMLDivElement>("typing-bar");
   private readonly typingText = getEl<HTMLSpanElement>("typing-text");
   private readonly composer = getEl<HTMLFormElement>("composer");
@@ -563,10 +807,47 @@ export class ChatUI {
     this.callbacks = callbacks;
     this.locale = detectInitialLocale();
     this.bindEvents();
+    this.setupViewportSync();
     this.renderLocale();
     this.updateStartButtonState();
     this.updateControls();
     this.syncHashRoute();
+  }
+
+  private setupViewportSync(): void {
+    const vv = window.visualViewport;
+    if (!vv) {
+      return;
+    }
+
+    const sync = (): void => {
+      const height = Math.round(vv.height);
+      const offsetTop = Math.max(0, Math.round(vv.offsetTop));
+      document.documentElement.style.setProperty("--app-height", `${height}px`);
+      document.documentElement.style.setProperty("--app-offset-top", `${offsetTop}px`);
+
+      const keyboardOpen = window.innerHeight - vv.height > 120;
+      this.appEl.classList.toggle("keyboard-open", keyboardOpen);
+
+      if (keyboardOpen) {
+        if (window.scrollY > 0) {
+          window.scrollTo(0, 0);
+        }
+        this.scrollToBottom();
+      }
+    };
+
+    vv.addEventListener("resize", sync);
+    vv.addEventListener("scroll", sync);
+    window.addEventListener("orientationchange", () => {
+      window.setTimeout(sync, 150);
+    });
+    sync();
+  }
+
+  private setMenuOpen(open: boolean): void {
+    this.navDrawer.classList.toggle("hidden", !open);
+    this.menuBtn.setAttribute("aria-expanded", String(open));
   }
 
   getLocale(): Locale {
@@ -606,8 +887,10 @@ export class ChatUI {
     const isLanding = phase === "landing";
     this.landingScreen.classList.toggle("hidden", !isLanding);
     this.chatScreen.classList.toggle("hidden", isLanding);
+    this.drawerStatusGroup.classList.toggle("hidden", isLanding);
     this.statusPill.classList.toggle("hidden", isLanding);
     this.chatToolbar.classList.toggle("hidden", phase !== "matched");
+    this.setMenuOpen(false);
     this.renderOnlineCount();
     if (phase !== "matched") {
       this.partnerCountryCode = null;
@@ -644,6 +927,7 @@ export class ChatUI {
 
   setTyping(active: boolean): void {
     this.typingBar.classList.toggle("hidden", !active);
+    this.partnerTypingPill.classList.toggle("hidden", !active);
     if (active) {
       this.scrollToBottom();
     }
@@ -862,6 +1146,22 @@ export class ChatUI {
   }
 
   private bindEvents(): void {
+    this.menuBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const willOpen = this.navDrawer.classList.contains("hidden");
+      this.setMenuOpen(willOpen);
+    });
+
+    document.addEventListener("click", (event) => {
+      if (this.navDrawer.classList.contains("hidden")) {
+        return;
+      }
+      const target = event.target as Node | null;
+      if (target && !this.navDrawer.contains(target) && !this.menuBtn.contains(target)) {
+        this.setMenuOpen(false);
+      }
+    });
+
     this.langToggle.addEventListener("click", () => {
       this.locale = this.locale === "id" ? "en" : "id";
       try {
@@ -873,6 +1173,7 @@ export class ChatUI {
     });
 
     this.infoBtn.addEventListener("click", () => {
+      this.setMenuOpen(false);
       this.openInfoPage("rules");
     });
 
@@ -963,6 +1264,11 @@ export class ChatUI {
       this.callbacks.onReportSubmit(reason, includeEvidence);
     });
 
+    this.messageInput.addEventListener("focus", () => {
+      this.setMenuOpen(false);
+      window.requestAnimationFrame(() => this.scrollToBottom());
+    });
+
     this.messageInput.addEventListener("input", () => {
       this.updateCharCount();
       this.updateSendButton();
@@ -984,9 +1290,16 @@ export class ChatUI {
     });
 
     window.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && this.phase === "matched" && !this.reportDialog.open && !this.infoDialog.open) {
-        event.preventDefault();
-        this.callbacks.onEscapeKey();
+      if (event.key === "Escape") {
+        if (!this.navDrawer.classList.contains("hidden")) {
+          event.preventDefault();
+          this.setMenuOpen(false);
+          return;
+        }
+        if (this.phase === "matched" && !this.reportDialog.open && !this.infoDialog.open) {
+          event.preventDefault();
+          this.callbacks.onEscapeKey();
+        }
       }
     });
   }
@@ -1011,14 +1324,17 @@ export class ChatUI {
 
     if (this.phase === "matched") {
       this.actionBtn.textContent = t.skipBtn;
+      this.actionBtn.title = "Skip (Esc)";
       this.actionBtn.className = "btn btn-secondary action-btn";
       this.actionBtn.disabled = !connected;
     } else if (this.phase === "waiting") {
       this.actionBtn.textContent = t.waitingBtn;
+      this.actionBtn.removeAttribute("title");
       this.actionBtn.className = "btn btn-secondary action-btn";
       this.actionBtn.disabled = true;
     } else {
       this.actionBtn.textContent = t.findAgainBtn;
+      this.actionBtn.removeAttribute("title");
       this.actionBtn.className = "btn btn-primary action-btn";
       this.actionBtn.disabled = !connected;
     }
@@ -1084,8 +1400,25 @@ export class ChatUI {
     const info = formatPartnerCountry(this.partnerCountryCode, this.locale);
     this.countryFlag.classList.toggle("hidden", !info.known);
     this.countryGlobe.classList.toggle("hidden", info.known);
-    this.countryFlag.textContent = info.flag ?? "";
-    this.countryName.textContent = info.name;
+    this.countryFlag.textContent = "";
+
+    if (info.known && info.code) {
+      const svgFlag = createCountryFlagSvg(info.code);
+      if (svgFlag) {
+        this.countryFlag.appendChild(svgFlag);
+      } else {
+        this.countryFlag.textContent = info.flag ?? "";
+      }
+      this.countryName.textContent = info.code;
+      this.countryName.classList.add("country-code");
+      this.partnerCountryEl.title = info.name;
+      this.partnerCountryEl.setAttribute("aria-label", `${info.name} (${info.code})`);
+    } else {
+      this.countryName.textContent = info.name;
+      this.countryName.classList.remove("country-code");
+      this.partnerCountryEl.removeAttribute("title");
+      this.partnerCountryEl.setAttribute("aria-label", info.name);
+    }
   }
 
   private renderE2EEText(): void {
@@ -1176,7 +1509,7 @@ export class ChatUI {
     document.documentElement.lang = this.locale;
     document.title = t.pageTitle;
 
-    this.langToggle.textContent = this.locale === "id" ? "EN" : "ID";
+    this.langToggle.textContent = t.langSwitchLabel;
     this.infoBtn.textContent = t.infoBtn;
     this.landingTitle.textContent = t.landingTitle;
     this.landingSubtitle.textContent = t.landingSubtitle;
@@ -1203,6 +1536,7 @@ export class ChatUI {
     this.reportBtn.textContent = t.reportBtn;
     this.sendBtn.textContent = t.sendBtn;
     this.typingText.textContent = t.typingText;
+    this.partnerTypingShort.textContent = t.typingShort;
 
     this.reportTitle.textContent = t.reportTitle;
     this.reportDesc.textContent = t.reportDesc;

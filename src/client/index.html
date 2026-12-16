@@ -2,8 +2,11 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="color-scheme" content="light" />
     <title>Chat Acak — Obrolan Anonim Terenkripsi</title>
     <link rel="stylesheet" href="./style.css" />
   </head>
@@ -20,27 +23,56 @@
             <span class="dot connected" aria-hidden="true"></span>
             <span id="online-text"></span>
           </div>
-          <div id="status-pill" class="pill pill-muted hidden" role="status" aria-live="polite">
-            <span id="status-dot" class="dot" aria-hidden="true"></span>
-            <span id="status-text"></span>
-          </div>
-          <div id="e2ee-pill" class="pill pill-lock hidden" role="status" aria-live="polite">
-            <svg class="lock-icon" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+          <button
+            id="menu-btn"
+            class="menu-btn"
+            type="button"
+            aria-label="Menu"
+            aria-expanded="false"
+            aria-controls="nav-drawer"
+          >
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
               <path
                 fill="currentColor"
-                d="M5 7V5a3 3 0 1 1 6 0v2h1a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h1Zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2Z"
+                d="M2.5 4.5h15v2.4h-15V4.5Zm0 4.3h15v2.4h-15V8.8Zm0 4.3h15v2.4h-15v-2.4Z"
               />
             </svg>
-            <span id="e2ee-text"></span>
+          </button>
+        </div>
+
+        <!-- Hamburger Menu Drawer -->
+        <div id="nav-drawer" class="nav-drawer hidden" role="menu">
+          <div id="drawer-status-group" class="drawer-section hidden">
+            <div id="status-pill" class="pill pill-muted hidden" role="status" aria-live="polite">
+              <span id="status-dot" class="dot" aria-hidden="true"></span>
+              <span id="status-text"></span>
+            </div>
+            <div id="e2ee-pill" class="pill pill-lock hidden" role="status" aria-live="polite">
+              <svg class="lock-icon" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M5 7V5a3 3 0 1 1 6 0v2h1a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h1Zm1.5 0h3V5a1.5 1.5 0 0 0-3 0v2Z"
+                />
+              </svg>
+              <span id="e2ee-text"></span>
+            </div>
           </div>
-          <button id="info-btn" class="icon-btn" type="button" aria-label="Info"></button>
-          <button id="lang-toggle" class="lang-btn" type="button" aria-label="Switch language">EN</button>
+
+          <div class="drawer-actions">
+            <button id="lang-toggle" class="drawer-btn drawer-btn-blue" type="button" role="menuitem">EN</button>
+            <button id="info-btn" class="drawer-btn drawer-btn-purple" type="button" role="menuitem"></button>
+          </div>
         </div>
       </header>
 
       <!-- Landing Screen -->
       <main id="landing-screen" class="landing">
         <section class="landing-card">
+          <div class="neo-stickers" aria-hidden="true">
+            <span class="neo-tag neo-tag-purple">1V1 RANDOM</span>
+            <span class="neo-tag neo-tag-green">E2EE</span>
+            <span class="neo-tag neo-tag-blue">NO LOGIN</span>
+          </div>
           <h1 id="landing-title" class="landing-title"></h1>
           <p id="landing-subtitle" class="landing-subtitle"></p>
 
@@ -77,20 +109,32 @@
       <!-- Chat Screen -->
       <main id="chat-screen" class="chat hidden">
         <div id="chat-toolbar" class="chat-toolbar hidden">
-          <div id="partner-country" class="partner-country" role="status" aria-live="polite">
-            <span id="country-flag" class="country-flag hidden" aria-hidden="true"></span>
-            <svg id="country-globe" class="globe-icon hidden" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <path
-                fill="currentColor"
-                d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm4.9 6.25h-2.17a10.6 10.6 0 0 0-.96-3.7 5.52 5.52 0 0 1 3.13 3.7ZM8 13.5c-.76 0-1.66-1.45-1.95-3.75h3.9C9.66 12.05 8.76 13.5 8 13.5Zm-1.95-5.25c.05-1.36.3-2.61.71-3.52.36-.8.8-1.23 1.24-1.23s.88.43 1.24 1.23c.41.91.66 2.16.71 3.52h-3.9Zm.18-4.7a10.6 10.6 0 0 0-.96 3.7H3.1a5.52 5.52 0 0 1 3.13-3.7ZM3.1 8.75h2.17c.11 1.38.45 2.66.96 3.7a5.52 5.52 0 0 1-3.13-3.7Zm6.67 3.7c.51-1.04.85-2.32.96-3.7h2.17a5.52 5.52 0 0 1-3.13 3.7Z"
-              />
-            </svg>
-            <span id="country-name" class="country-name"></span>
+          <div class="partner-meta">
+            <div id="partner-country" class="partner-country" role="status" aria-live="polite">
+              <span id="country-flag" class="country-flag hidden" aria-hidden="true"></span>
+              <svg id="country-globe" class="globe-icon hidden" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                <path
+                  fill="currentColor"
+                  d="M8 1a7 7 0 1 0 0 14A7 7 0 0 0 8 1Zm4.9 6.25h-2.17a10.6 10.6 0 0 0-.96-3.7 5.52 5.52 0 0 1 3.13 3.7ZM8 13.5c-.76 0-1.66-1.45-1.95-3.75h3.9C9.66 12.05 8.76 13.5 8 13.5Zm-1.95-5.25c.05-1.36.3-2.61.71-3.52.36-.8.8-1.23 1.24-1.23s.88.43 1.24 1.23c.41.91.66 2.16.71 3.52h-3.9Zm.18-4.7a10.6 10.6 0 0 0-.96 3.7H3.1a5.52 5.52 0 0 1 3.13-3.7ZM3.1 8.75h2.17c.11 1.38.45 2.66.96 3.7a5.52 5.52 0 0 1-3.13-3.7Zm6.67 3.7c.51-1.04.85-2.32.96-3.7h2.17a5.52 5.52 0 0 1-3.13 3.7Z"
+                />
+              </svg>
+              <span id="country-name" class="country-name"></span>
+            </div>
+            <div id="partner-typing-pill" class="partner-typing-pill hidden" role="status" aria-live="polite">
+              <span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+              <span id="partner-typing-short"></span>
+            </div>
           </div>
           <div class="toolbar-actions">
+            <button id="game-btn" class="btn-chip btn-chip-game" type="button" disabled aria-label="Game">🎮</button>
             <button id="block-btn" class="btn-chip" type="button"></button>
             <button id="report-btn" class="btn-chip btn-chip-danger" type="button"></button>
           </div>
+        </div>
+
+        <div id="game-menu" class="picker-tray picker-tray-top hidden" role="region" aria-label="Mini games">
+          <button id="start-ttt-btn" class="picker-btn" type="button"></button>
+          <button id="start-rps-btn" class="picker-btn" type="button"></button>
         </div>
 
         <div id="messages" class="messages" role="log" aria-live="polite" aria-relevant="additions"></div>
@@ -111,20 +155,15 @@
 
         <div id="gif-tray" class="picker-tray hidden" role="region" aria-label="Animated reactions"></div>
 
-        <div id="game-menu" class="picker-tray hidden" role="region" aria-label="Mini games">
-          <button id="start-ttt-btn" class="picker-btn" type="button"></button>
-          <button id="start-rps-btn" class="picker-btn" type="button"></button>
-        </div>
-
         <div id="typing-bar" class="typing-bar hidden" aria-live="polite">
-          <span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-          <span id="typing-text"></span>
+          <div class="typing-bubble">
+            <span class="typing-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+            <span id="typing-text"></span>
+          </div>
         </div>
 
         <form id="composer" class="composer" autocomplete="off">
           <button id="action-btn" class="btn btn-secondary action-btn" type="button"></button>
-          <button id="gif-btn" class="btn btn-secondary tool-btn" type="button" disabled>GIF</button>
-          <button id="game-btn" class="btn btn-secondary tool-btn" type="button" disabled aria-label="Game">🎮</button>
           <div class="input-wrap">
             <input
               id="message-input"
@@ -135,6 +174,7 @@
               disabled
             />
             <span id="char-count" class="char-count hidden" aria-live="polite"></span>
+            <button id="gif-btn" class="inline-gif-btn" type="button" disabled aria-label="GIF">GIF</button>
           </div>
           <button id="send-btn" class="btn btn-primary send-btn" type="submit" disabled></button>
         </form>
