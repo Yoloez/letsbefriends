@@ -5,6 +5,70 @@ const textEncoder = new TextEncoder();
 const ISO_COUNTRY_PATTERN = /^[A-Z]{2}$/;
 const UNKNOWN_COUNTRY_CODES: ReadonlySet<string> = new Set(["XX", "T1"]);
 const HEX_64_PATTERN = /^[a-f0-9]{64}$/;
+const BOT_UA_PATTERN =
+  /(?:curl\/|wget\/|python-requests|python-urllib|aiohttp|httpx|scrapy|go-http-client|java\/|okhttp|axios|node-fetch|undici|postmanruntime|insomnia|headlesschrome|phantomjs|playwright|puppeteer|selenium|webdriver|\bbot\b|crawler|spider|slurp)/i;
+const CLOUDFLARE_DUMMY_SECRET_PREFIX = /^[123]x0000000000000000000000000000000/;
+
+export const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' https://challenges.cloudflare.com",
+  "style-src 'self' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data:",
+  "connect-src 'self' ws: wss:",
+  "frame-src https://challenges.cloudflare.com",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join("; ");
+
+export function applySecurityHeaders(response: Response): Response {
+  if (response.status === 101) {
+    return response;
+  }
+  const headers = new Headers(response.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("X-Frame-Options", "DENY");
+  headers.set("Referrer-Policy", "no-referrer");
+  headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+  headers.set("Content-Security-Policy", CONTENT_SECURITY_POLICY);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+export function isLikelyBotRequest(request: Request): boolean {
+  const ua = request.headers.get("User-Agent");
+  if (ua && BOT_UA_PATTERN.test(ua)) {
+    return true;
+  }
+
+  const secFetchSite = request.headers.get("Sec-Fetch-Site");
+  if (secFetchSite && secFetchSite !== "same-origin") {
+    return true;
+  }
+
+  const cf = (
+    request as Request & {
+      cf?: {
+        verifiedBotCategory?: unknown;
+        botManagement?: { score?: unknown };
+      };
+    }
+  ).cf;
+
+  if (typeof cf?.verifiedBotCategory === "string" && cf.verifiedBotCategory.length > 0) {
+    return true;
+  }
+
+  if (typeof cf?.botManagement?.score === "number" && cf.botManagement.score > 0 && cf.botManagement.score < 10) {
+    return true;
+  }
+
+  return false;
+}
 
 export const TURNSTILE_VERIFY_URL =
   "https://challenges.cloudflare.com/turnstile/v0/siteverify";
@@ -161,6 +225,7 @@ export async function verifyTurnstile(
   clientIp: string,
   secret: string,
   fetchFn: typeof fetch = fetch,
+  expectedHostname?: string,
 ): Promise<boolean> {
   if (!token || token.trim().length === 0 || token.length > 2048) {
     return false;
@@ -185,7 +250,19 @@ export async function verifyTurnstile(
       return false;
     }
     const outcome = (await response.json()) as Partial<TurnstileSiteverifyResponse>;
-    return outcome.success === true;
+    if (outcome.success !== true) {
+      return false;
+    }
+    if (
+      expectedHostname &&
+      typeof outcome.hostname === "string" &&
+      outcome.hostname.length > 0 &&
+      !CLOUDFLARE_DUMMY_SECRET_PREFIX.test(secret) &&
+      outcome.hostname.toLowerCase() !== expectedHostname.toLowerCase()
+    ) {
+      return false;
+    }
+    return true;
   } catch {
     return false;
   }

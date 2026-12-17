@@ -9,6 +9,7 @@ import {
   type GameEnvelope,
   type GameOutcome,
   type ReactionId,
+  type ReplyPreview,
   type ReportReason,
   type RpsChoice,
   type ServerMsg,
@@ -97,6 +98,7 @@ class ChatApp {
   private remoteTypingTimer: number | null = null;
   private lastSkipAt = 0;
   private activeGame: ActiveGame | null = null;
+  private pendingReply: ReplyPreview | null = null;
 
   constructor() {
     this.ui = new ChatUI({
@@ -129,6 +131,13 @@ class ChatApp {
       },
       onCloseGame: () => {
         this.activeGame = null;
+      },
+      onReplySelect: (reply) => {
+        this.pendingReply = reply;
+        this.ui.setReplyTarget(reply);
+      },
+      onReplyCancel: () => {
+        this.pendingReply = null;
       },
     });
 
@@ -533,19 +542,33 @@ class ChatApp {
 
   private async handleSend(text: string): Promise<void> {
     this.stopLocalTyping();
-    const sent = await this.sendEncryptedEnvelope({ k: "text", text });
+    const msgId = crypto.randomUUID().slice(0, 12);
+    const replyTo = this.pendingReply;
+    const envelope: ChatEnvelope = replyTo
+      ? { k: "text", id: msgId, text, replyTo }
+      : { k: "text", id: msgId, text };
+    const sent = await this.sendEncryptedEnvelope(envelope);
     if (sent) {
+      this.pendingReply = null;
+      this.ui.setReplyTarget(null);
       this.pushRecentMessage("me", text);
-      this.ui.appendChatMessage("me", text);
+      this.ui.appendChatMessage("me", text, replyTo ? { msgId, replyTo } : { msgId });
     }
   }
 
   private async handleSendReaction(id: ReactionId, alt: string): Promise<void> {
     this.stopLocalTyping();
-    const sent = await this.sendEncryptedEnvelope({ k: "gif", id, alt });
+    const msgId = crypto.randomUUID().slice(0, 12);
+    const replyTo = this.pendingReply;
+    const envelope: ChatEnvelope = replyTo
+      ? { k: "gif", id, alt, msgId, replyTo }
+      : { k: "gif", id, alt, msgId };
+    const sent = await this.sendEncryptedEnvelope(envelope);
     if (sent) {
+      this.pendingReply = null;
+      this.ui.setReplyTarget(null);
       this.pushRecentMessage("me", `[GIF: ${alt}]`);
-      this.ui.appendReactionMessage("me", id);
+      this.ui.appendReactionMessage("me", id, replyTo ? { msgId, replyTo } : { msgId });
     }
   }
 
@@ -779,11 +802,37 @@ class ChatApp {
       const envelope = decodeChatEnvelope(plaintext);
       if (envelope.k === "text") {
         this.pushRecentMessage("partner", envelope.text);
-        const filtered = filterIncomingText(envelope.text, this.ui.getLocale());
-        this.ui.appendChatMessage("partner", filtered);
+        const locale = this.ui.getLocale();
+        const filtered = filterIncomingText(envelope.text, locale);
+        const msgId = envelope.id ?? crypto.randomUUID().slice(0, 12);
+        const replyTo: ReplyPreview | undefined = envelope.replyTo
+          ? {
+              id: envelope.replyTo.id,
+              from: envelope.replyTo.from === "me" ? "partner" : "me",
+              text: filterIncomingText(envelope.replyTo.text, locale),
+            }
+          : undefined;
+        this.ui.appendChatMessage(
+          "partner",
+          filtered,
+          replyTo ? { msgId, replyTo } : { msgId },
+        );
       } else if (envelope.k === "gif") {
         this.pushRecentMessage("partner", `[GIF: ${envelope.alt}]`);
-        this.ui.appendReactionMessage("partner", envelope.id);
+        const locale = this.ui.getLocale();
+        const msgId = envelope.msgId ?? crypto.randomUUID().slice(0, 12);
+        const replyTo: ReplyPreview | undefined = envelope.replyTo
+          ? {
+              id: envelope.replyTo.id,
+              from: envelope.replyTo.from === "me" ? "partner" : "me",
+              text: filterIncomingText(envelope.replyTo.text, locale),
+            }
+          : undefined;
+        this.ui.appendReactionMessage(
+          "partner",
+          envelope.id,
+          replyTo ? { msgId, replyTo } : { msgId },
+        );
       } else {
         await this.handleIncomingGameAction(envelope);
       }
@@ -882,7 +931,9 @@ class ChatApp {
     this.pendingEncryptedMsgs = [];
     this.recentMessages = [];
     this.activeGame = null;
+    this.pendingReply = null;
     this.e2ee.reset();
+    this.ui.setReplyTarget(null);
     this.ui.hideGamePanel();
     this.ui.setE2EEStatus("hidden");
   }

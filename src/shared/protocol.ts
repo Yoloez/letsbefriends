@@ -35,6 +35,9 @@ export type ConnState = "idle" | "waiting" | "matched";
 export interface RateState {
   msgTimestamps: number[];
   lastSkipAt: number;
+  typingTimestamps?: number[];
+  keySentInMatch?: boolean;
+  violations?: number;
 }
 
 export interface ConnAttachment {
@@ -88,9 +91,17 @@ export type GameEnvelope =
   | { k: "game"; game: "rps"; action: "commit"; gameId: string; hash: string }
   | { k: "game"; game: "rps"; action: "reveal"; gameId: string; choice: RpsChoice; nonce: string };
 
+export interface ReplyPreview {
+  id: string;
+  from: "me" | "partner";
+  text: string;
+}
+
+export const MAX_REPLY_TEXT_CHARS = 120;
+
 export type ChatEnvelope =
-  | { k: "text"; text: string }
-  | { k: "gif"; id: ReactionId; alt: string }
+  | { k: "text"; text: string; id?: string; replyTo?: ReplyPreview }
+  | { k: "gif"; id: ReactionId; alt: string; msgId?: string; replyTo?: ReplyPreview }
   | GameEnvelope;
 
 const REACTION_SET: ReadonlySet<string> = new Set(REACTION_IDS);
@@ -143,6 +154,30 @@ function isValidGameId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= 64;
 }
 
+function isValidMsgId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 36;
+}
+
+function parseReplyPreview(value: unknown): ReplyPreview | null {
+  if (!isRecord(value) || !hasOnlyKeys(value, ["id", "from", "text"])) {
+    return null;
+  }
+  if (!isValidMsgId(value.id)) {
+    return null;
+  }
+  if (value.from !== "me" && value.from !== "partner") {
+    return null;
+  }
+  if (typeof value.text !== "string" || value.text.length === 0) {
+    return null;
+  }
+  return {
+    id: value.id,
+    from: value.from,
+    text: value.text.slice(0, MAX_REPLY_TEXT_CHARS),
+  };
+}
+
 export function encodeChatEnvelope(envelope: ChatEnvelope): string {
   return JSON.stringify(envelope);
 }
@@ -163,19 +198,58 @@ export function decodeChatEnvelope(plaintext: string): ChatEnvelope {
     return { k: "text", text: plaintext };
   }
 
-  if (parsed.k === "text" && hasOnlyKeys(parsed, ["k", "text"]) && typeof parsed.text === "string") {
-    return { k: "text", text: parsed.text.slice(0, MAX_MESSAGE_CHARS) };
+  if (
+    parsed.k === "text" &&
+    hasOnlyKeys(parsed, ["k", "text", "id", "replyTo"]) &&
+    typeof parsed.text === "string"
+  ) {
+    const out: { k: "text"; text: string; id?: string; replyTo?: ReplyPreview } = {
+      k: "text",
+      text: parsed.text.slice(0, MAX_MESSAGE_CHARS),
+    };
+    if (parsed.id !== undefined) {
+      if (!isValidMsgId(parsed.id)) {
+        return { k: "text", text: plaintext };
+      }
+      out.id = parsed.id;
+    }
+    if (parsed.replyTo !== undefined) {
+      const reply = parseReplyPreview(parsed.replyTo);
+      if (!reply) {
+        return { k: "text", text: plaintext };
+      }
+      out.replyTo = reply;
+    }
+    return out;
   }
 
   if (
     parsed.k === "gif" &&
-    hasOnlyKeys(parsed, ["k", "id", "alt"]) &&
+    hasOnlyKeys(parsed, ["k", "id", "alt", "msgId", "replyTo"]) &&
     typeof parsed.id === "string" &&
     REACTION_SET.has(parsed.id) &&
     typeof parsed.alt === "string" &&
     parsed.alt.length <= 64
   ) {
-    return { k: "gif", id: parsed.id as ReactionId, alt: parsed.alt };
+    const out: { k: "gif"; id: ReactionId; alt: string; msgId?: string; replyTo?: ReplyPreview } = {
+      k: "gif",
+      id: parsed.id as ReactionId,
+      alt: parsed.alt,
+    };
+    if (parsed.msgId !== undefined) {
+      if (!isValidMsgId(parsed.msgId)) {
+        return { k: "text", text: plaintext };
+      }
+      out.msgId = parsed.msgId;
+    }
+    if (parsed.replyTo !== undefined) {
+      const reply = parseReplyPreview(parsed.replyTo);
+      if (!reply) {
+        return { k: "text", text: plaintext };
+      }
+      out.replyTo = reply;
+    }
+    return out;
   }
 
   if (parsed.k === "game" && isValidGameId(parsed.gameId)) {

@@ -14,8 +14,12 @@ export const INTERNAL_COUNTRY_HEADER = "X-Chat-Country";
 
 export const MSG_RATE_LIMIT_COUNT = 5;
 export const MSG_RATE_WINDOW_MS = 5000;
+export const TYPING_RATE_LIMIT_COUNT = 10;
+export const TYPING_RATE_WINDOW_MS = 5000;
 export const SKIP_COOLDOWN_MS = 2000;
 export const ONLINE_BROADCAST_INTERVAL_MS = 10_000;
+export const MAX_CONNECTIONS_PER_IP = 3;
+export const MAX_VIOLATIONS_PER_SESSION = 15;
 const MAX_BLOCKED_PER_SESSION = 100;
 
 interface WaitingCandidate {
@@ -66,6 +70,22 @@ export class ChatHub extends DurableObject<Env> {
     const rawCountry = request.headers.get(INTERNAL_COUNTRY_HEADER);
     const country = rawCountry && rawCountry.length === 2 ? rawCountry : null;
 
+    if (ipHash.length > 0) {
+      let sameIpCount = 0;
+      for (const existing of this.ctx.getWebSockets()) {
+        const existingAtt = this.getAttachment(existing);
+        if (existingAtt && existingAtt.ipHash === ipHash) {
+          sameIpCount += 1;
+        }
+      }
+      if (sameIpCount >= MAX_CONNECTIONS_PER_IP) {
+        return new Response(JSON.stringify({ error: "too_many_connections" }), {
+          status: 429,
+          headers: { "Content-Type": "application/json; charset=utf-8" },
+        });
+      }
+    }
+
     const pair = new WebSocketPair();
     const client = pair[0];
     const server = pair[1];
@@ -82,6 +102,9 @@ export class ChatHub extends DurableObject<Env> {
       rate: {
         msgTimestamps: [],
         lastSkipAt: 0,
+        typingTimestamps: [],
+        keySentInMatch: false,
+        violations: 0,
       },
       waitingSince: null,
     };
@@ -109,7 +132,7 @@ export class ChatHub extends DurableObject<Env> {
 
     const parsed = parseClientMsg(message);
     if (!parsed) {
-      this.sendJson(ws, { type: "error", code: "bad_request" });
+      this.recordViolation(ws, att, "bad_request");
       return;
     }
 
@@ -254,7 +277,7 @@ export class ChatHub extends DurableObject<Env> {
     switch (msg.type) {
       case "find": {
         if (att.state !== "idle") {
-          this.sendJson(ws, { type: "error", code: "bad_request" });
+          this.recordViolation(ws, att, "bad_request");
           return;
         }
         this.tryMatch(ws, att);
@@ -263,11 +286,11 @@ export class ChatHub extends DurableObject<Env> {
 
       case "skip": {
         if (att.state !== "matched") {
-          this.sendJson(ws, { type: "error", code: "bad_request" });
+          this.recordViolation(ws, att, "bad_request");
           return;
         }
         if (att.rate.lastSkipAt > 0 && now - att.rate.lastSkipAt < SKIP_COOLDOWN_MS) {
-          this.sendJson(ws, { type: "error", code: "rate_limit" });
+          this.recordViolation(ws, att, "rate_limit");
           return;
         }
         att.rate.lastSkipAt = now;
@@ -275,6 +298,7 @@ export class ChatHub extends DurableObject<Env> {
         att.state = "idle";
         att.partnerId = null;
         att.waitingSince = null;
+        att.rate.keySentInMatch = false;
         this.saveAttachment(ws, att);
         this.tryMatch(ws, att);
         return;
@@ -282,24 +306,29 @@ export class ChatHub extends DurableObject<Env> {
 
       case "key": {
         if (att.state !== "matched" || !att.partnerId) {
-          this.sendJson(ws, { type: "error", code: "bad_request" });
+          this.recordViolation(ws, att, "bad_request");
           return;
         }
+        if (att.rate.keySentInMatch) {
+          this.recordViolation(ws, att, "rate_limit");
+          return;
+        }
+        att.rate.keySentInMatch = true;
+        this.saveAttachment(ws, att);
         this.relayToPartner(ws, att, { type: "key", publicKey: msg.publicKey });
         return;
       }
 
       case "msg": {
         if (att.state !== "matched" || !att.partnerId) {
-          this.sendJson(ws, { type: "error", code: "bad_request" });
+          this.recordViolation(ws, att, "bad_request");
           return;
         }
         const windowStart = now - MSG_RATE_WINDOW_MS;
         const recent = att.rate.msgTimestamps.filter((ts) => ts > windowStart);
         if (recent.length >= MSG_RATE_LIMIT_COUNT) {
           att.rate.msgTimestamps = recent;
-          this.saveAttachment(ws, att);
-          this.sendJson(ws, { type: "error", code: "rate_limit" });
+          this.recordViolation(ws, att, "rate_limit");
           return;
         }
         recent.push(now);
@@ -316,16 +345,28 @@ export class ChatHub extends DurableObject<Env> {
 
       case "typing": {
         if (att.state !== "matched" || !att.partnerId) {
-          this.sendJson(ws, { type: "error", code: "bad_request" });
+          this.recordViolation(ws, att, "bad_request");
           return;
         }
+        const typingWindowStart = now - TYPING_RATE_WINDOW_MS;
+        const recentTyping = (att.rate.typingTimestamps ?? []).filter(
+          (ts) => ts > typingWindowStart,
+        );
+        if (recentTyping.length >= TYPING_RATE_LIMIT_COUNT) {
+          att.rate.typingTimestamps = recentTyping;
+          this.recordViolation(ws, att, "rate_limit");
+          return;
+        }
+        recentTyping.push(now);
+        att.rate.typingTimestamps = recentTyping;
+        this.saveAttachment(ws, att);
         this.relayToPartner(ws, att, { type: "typing", active: msg.active });
         return;
       }
 
       case "block": {
         if (att.state !== "matched" || !att.partnerId) {
-          this.sendJson(ws, { type: "error", code: "bad_request" });
+          this.recordViolation(ws, att, "bad_request");
           return;
         }
         const blockedPartnerId = att.partnerId;
@@ -334,13 +375,14 @@ export class ChatHub extends DurableObject<Env> {
         att.state = "idle";
         att.partnerId = null;
         att.waitingSince = null;
+        att.rate.keySentInMatch = false;
         this.saveAttachment(ws, att);
         return;
       }
 
       case "report": {
         if (att.state !== "matched" || !att.partnerId) {
-          this.sendJson(ws, { type: "error", code: "bad_request" });
+          this.recordViolation(ws, att, "bad_request");
           return;
         }
         const partnerId = att.partnerId;
@@ -353,9 +395,10 @@ export class ChatHub extends DurableObject<Env> {
         att.state = "idle";
         att.partnerId = null;
         att.waitingSince = null;
+        att.rate.keySentInMatch = false;
         this.saveAttachment(ws, att);
 
-        if (targetHash && att.ipHash) {
+        if (targetHash && att.ipHash && targetHash !== att.ipHash) {
           const result = await recordReportAndMaybeBan(this.env.DB, {
             reporterHash: att.ipHash,
             targetHash,
@@ -368,6 +411,32 @@ export class ChatHub extends DurableObject<Env> {
           }
         }
         return;
+      }
+    }
+  }
+
+  private recordViolation(ws: WebSocket, att: ConnAttachment, code: "bad_request" | "rate_limit"): void {
+    const nextCount = (att.rate.violations ?? 0) + 1;
+    att.rate.violations = nextCount;
+    this.saveAttachment(ws, att);
+    this.sendJson(ws, { type: "error", code });
+
+    if (nextCount >= MAX_VIOLATIONS_PER_SESSION) {
+      if (att.state === "matched" && att.partnerId) {
+        this.detachPartner(att, true);
+      }
+      att.state = "idle";
+      att.partnerId = null;
+      att.waitingSince = null;
+      try {
+        this.saveAttachment(ws, att);
+      } catch {
+        // Ignore
+      }
+      try {
+        ws.close(1008, "policy_violation");
+      } catch {
+        // Already closed
       }
     }
   }
@@ -417,11 +486,13 @@ export class ChatHub extends DurableObject<Env> {
     att.state = "matched";
     att.partnerId = otherAtt.id;
     att.waitingSince = null;
+    att.rate.keySentInMatch = false;
     att.recentPartners = recordRecentPartner(att.recentPartners, otherAtt.id);
 
     otherAtt.state = "matched";
     otherAtt.partnerId = att.id;
     otherAtt.waitingSince = null;
+    otherAtt.rate.keySentInMatch = false;
     otherAtt.recentPartners = recordRecentPartner(otherAtt.recentPartners, att.id);
 
     this.saveAttachment(ws, att);

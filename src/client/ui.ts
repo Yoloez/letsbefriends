@@ -1,4 +1,15 @@
-import { MAX_MESSAGE_CHARS, REACTION_IDS, type GameOutcome, type ReactionId, type ReportReason, type RpsChoice, type TttCell, type TttMark } from "../shared/protocol";
+import {
+  MAX_MESSAGE_CHARS,
+  MAX_REPLY_TEXT_CHARS,
+  REACTION_IDS,
+  type GameOutcome,
+  type ReactionId,
+  type ReplyPreview,
+  type ReportReason,
+  type RpsChoice,
+  type TttCell,
+  type TttMark,
+} from "../shared/protocol";
 import type { ConnectionStatus } from "./ws";
 
 export type Locale = "id" | "en";
@@ -404,12 +415,15 @@ interface Strings {
   rpsChoices: Record<RpsChoice, string>;
   rpsYouLabel: string;
   rpsPartnerLabel: string;
+  replyToMe: string;
+  replyToPartner: string;
+  replyBtnTitle: string;
 }
 
 const DICT: Record<Locale, Strings> = {
   id: {
-    appName: "Chat Acak",
-    pageTitle: "Chat Acak — Obrolan Anonim Terenkripsi",
+    appName: "Let's Be Friends",
+    pageTitle: "Let's Be Friends - Make a connection",
     infoBtn: "Aturan, Privasi & Aduan",
     langSwitchLabel: "Bahasa: ID → English",
     landingTitle: "Obrolan teks anonim 1 lawan 1",
@@ -524,17 +538,20 @@ const DICT: Record<Locale, Strings> = {
     },
     rpsYouLabel: "Kamu",
     rpsPartnerLabel: "Lawan",
+    replyToMe: "Membalas Kamu",
+    replyToPartner: "Membalas Lawan",
+    replyBtnTitle: "Balas pesan",
   },
   en: {
-    appName: "Chat Acak",
-    pageTitle: "Chat Acak — Anonymous Encrypted Chat",
+    appName: "Let's Be Friends",
+    pageTitle: "Let's Be Friends - Make a connection",
     infoBtn: "Rules, Privacy & Contact",
     langSwitchLabel: "Language: EN → Indonesia",
     landingTitle: "Anonymous 1-on-1 text chat",
     landingSubtitle: "Meet someone random without an account. Messages are end-to-end encrypted on your device and never stored.",
     rulesHeading: "Quick Rules",
     rules: [
-      "Be respectful — no harassment, hate speech, or unwanted sexual content.",
+      "Be respectful, no harassment, hate speech, or unwanted sexual content.",
       "You must be 18 years or older to use this service.",
       "Do not share personal details (phone numbers, addresses, or social accounts).",
       "Press Skip or the Esc key anytime to move on to someone new.",
@@ -643,6 +660,9 @@ const DICT: Record<Locale, Strings> = {
     },
     rpsYouLabel: "You",
     rpsPartnerLabel: "Stranger",
+    replyToMe: "Replying to You",
+    replyToPartner: "Replying to Stranger",
+    replyBtnTitle: "Reply",
   },
 };
 
@@ -676,6 +696,8 @@ export interface ChatUICallbacks {
   onRpsPick: (choice: RpsChoice) => void;
   onReplayGame: () => void;
   onCloseGame: () => void;
+  onReplySelect: (reply: ReplyPreview) => void;
+  onReplyCancel: () => void;
 }
 
 const LANG_STORAGE_KEY = "chat-acak-lang";
@@ -707,7 +729,7 @@ export class ChatUI {
   private e2eeStatus: E2EEStatus = "hidden";
   private inputReady = false;
   private activeInfoTab: InfoTab = "rules";
-  private contactEmail = "abuse@chat-acak.example";
+  private contactEmail = "hananfijananto@gmail.com";
   private turnstileRequired = false;
   private turnstileReady = false;
   private partnerCountryCode: string | null = null;
@@ -737,6 +759,7 @@ export class ChatUI {
   private readonly agreeAge = getEl<HTMLInputElement>("agree-age");
   private readonly agreeAgeLabel = getEl<HTMLSpanElement>("agree-age-label");
   private readonly turnstileBox = getEl<HTMLDivElement>("turnstile-box");
+  private readonly hpField = getEl<HTMLInputElement>("hp-field");
   private readonly startBtn = getEl<HTMLButtonElement>("start-btn");
   private readonly linkRules = getEl<HTMLAnchorElement>("link-rules");
   private readonly linkPrivacy = getEl<HTMLAnchorElement>("link-privacy");
@@ -755,6 +778,10 @@ export class ChatUI {
   private readonly partnerTypingShort = getEl<HTMLSpanElement>("partner-typing-short");
   private readonly typingBar = getEl<HTMLDivElement>("typing-bar");
   private readonly typingText = getEl<HTMLSpanElement>("typing-text");
+  private readonly replyBar = getEl<HTMLDivElement>("reply-bar");
+  private readonly replyBarWho = getEl<HTMLElement>("reply-bar-who");
+  private readonly replyBarText = getEl<HTMLSpanElement>("reply-bar-text");
+  private readonly replyCancelBtn = getEl<HTMLButtonElement>("reply-cancel");
   private readonly composer = getEl<HTMLFormElement>("composer");
   private readonly actionBtn = getEl<HTMLButtonElement>("action-btn");
   private readonly gifBtn = getEl<HTMLButtonElement>("gif-btn");
@@ -773,6 +800,7 @@ export class ChatUI {
 
   private lastTttView: TttViewState | null = null;
   private lastRpsView: RpsViewState | null = null;
+  private activeReply: ReplyPreview | null = null;
   private readonly charCount = getEl<HTMLSpanElement>("char-count");
   private readonly sendBtn = getEl<HTMLButtonElement>("send-btn");
 
@@ -858,6 +886,24 @@ export class ChatUI {
     return this.turnstileBox;
   }
 
+  isHoneypotFilled(): boolean {
+    return this.hpField.value.trim().length > 0;
+  }
+
+  setReplyTarget(reply: ReplyPreview | null): void {
+    this.activeReply = reply;
+    this.replyBar.classList.toggle("hidden", reply === null);
+    if (!reply) {
+      this.replyBarWho.textContent = "";
+      this.replyBarText.textContent = "";
+      return;
+    }
+    const t = DICT[this.locale];
+    this.replyBarWho.textContent = reply.from === "me" ? t.replyToMe : t.replyToPartner;
+    this.replyBarText.textContent = reply.text;
+    this.messageInput.focus();
+  }
+
   setTurnstileState(required: boolean, ready: boolean): void {
     this.turnstileRequired = required;
     this.turnstileReady = ready;
@@ -895,6 +941,7 @@ export class ChatUI {
     if (phase !== "matched") {
       this.partnerCountryCode = null;
       this.setTyping(false);
+      this.setReplyTarget(null);
       this.closePickers();
       this.hideGamePanel();
       if (this.reportDialog.open) {
@@ -938,26 +985,225 @@ export class ChatUI {
     this.setTyping(false);
   }
 
-  appendChatMessage(sender: "me" | "partner", text: string): void {
+  private buildReplyQuote(replyTo: ReplyPreview): HTMLButtonElement {
+    const t = DICT[this.locale];
+    const quote = document.createElement("button");
+    quote.type = "button";
+    quote.className = "reply-quote";
+
+    const who = document.createElement("span");
+    who.className = "reply-quote-who";
+    who.dataset.replyFrom = replyTo.from;
+    who.textContent = replyTo.from === "me" ? t.rpsYouLabel : t.rpsPartnerLabel;
+
+    const snippet = document.createElement("span");
+    snippet.className = "reply-quote-text";
+    snippet.textContent = replyTo.text;
+
+    quote.appendChild(who);
+    quote.appendChild(snippet);
+    quote.addEventListener("click", () => this.scrollToMessage(replyTo.id));
+    return quote;
+  }
+
+  private buildReplyTrigger(reply: ReplyPreview): HTMLButtonElement {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "reply-trigger";
+    btn.title = DICT[this.locale].replyBtnTitle;
+    btn.setAttribute("aria-label", DICT[this.locale].replyBtnTitle);
+    btn.textContent = "↩";
+    btn.addEventListener("click", () => {
+      if (this.canSendMessage()) {
+        this.callbacks.onReplySelect(reply);
+      }
+    });
+    return btn;
+  }
+
+  private attachSwipeToReply(
+    row: HTMLDivElement,
+    wrap: HTMLDivElement,
+    reply: ReplyPreview,
+  ): void {
+    const hint = document.createElement("span");
+    hint.className = "swipe-hint";
+    hint.setAttribute("aria-hidden", "true");
+    hint.textContent = "↩";
+    row.appendChild(hint);
+
+    const SWIPE_THRESHOLD_PX = 42;
+    const MAX_DRAG_PX = 64;
+    let startX = 0;
+    let startY = 0;
+    let axis: "none" | "x" | "y" = "none";
+    let offsetX = 0;
+    let triggeredHaptic = false;
+
+    const resetVisuals = (): void => {
+      wrap.classList.add("snap-back");
+      wrap.style.transform = "";
+      hint.style.opacity = "0";
+      hint.style.transform = "translateY(-50%) scale(0.7)";
+      hint.classList.remove("ready", "right");
+      axis = "none";
+      offsetX = 0;
+      triggeredHaptic = false;
+    };
+
+    wrap.addEventListener(
+      "touchstart",
+      (event) => {
+        if (event.touches.length !== 1 || !this.canSendMessage()) {
+          return;
+        }
+        const touch = event.touches[0]!;
+        startX = touch.clientX;
+        startY = touch.clientY;
+        axis = "none";
+        offsetX = 0;
+        triggeredHaptic = false;
+        wrap.classList.remove("snap-back");
+      },
+      { passive: true },
+    );
+
+    wrap.addEventListener(
+      "touchmove",
+      (event) => {
+        if (event.touches.length !== 1 || axis === "y" || !this.canSendMessage()) {
+          return;
+        }
+        const touch = event.touches[0]!;
+        const dx = touch.clientX - startX;
+        const dy = touch.clientY - startY;
+
+        if (axis === "none") {
+          if (Math.abs(dx) < 8 && Math.abs(dy) < 8) {
+            return;
+          }
+          if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+            axis = "x";
+          } else {
+            axis = "y";
+            return;
+          }
+        }
+
+        event.preventDefault();
+        const damped = Math.sign(dx) * Math.min(Math.abs(dx) * 0.65, MAX_DRAG_PX);
+        offsetX = damped;
+        wrap.style.transform = `translateX(${damped}px)`;
+
+        const progress = Math.min(Math.abs(damped) / SWIPE_THRESHOLD_PX, 1);
+        const isReady = Math.abs(damped) >= SWIPE_THRESHOLD_PX;
+        hint.classList.toggle("right", damped < 0);
+        hint.classList.toggle("ready", isReady);
+        hint.style.opacity = String(progress);
+        hint.style.transform = `translateY(-50%) scale(${(0.7 + progress * 0.35).toFixed(2)})`;
+
+        if (isReady && !triggeredHaptic) {
+          triggeredHaptic = true;
+          if (typeof navigator.vibrate === "function") {
+            try {
+              navigator.vibrate(10);
+            } catch {
+              // Ignore unsupported vibration
+            }
+          }
+        }
+      },
+      { passive: false },
+    );
+
+    const finishSwipe = (cancelled: boolean): void => {
+      const shouldReply =
+        !cancelled && axis === "x" && Math.abs(offsetX) >= SWIPE_THRESHOLD_PX && this.canSendMessage();
+      resetVisuals();
+      if (shouldReply) {
+        this.callbacks.onReplySelect(reply);
+      }
+    };
+
+    wrap.addEventListener("touchend", () => finishSwipe(false), { passive: true });
+    wrap.addEventListener("touchcancel", () => finishSwipe(true), { passive: true });
+  }
+
+  private scrollToMessage(msgId: string): void {
+    const rows = this.messagesEl.querySelectorAll<HTMLElement>("[data-msg-id]");
+    for (const row of rows) {
+      if (row.dataset.msgId === msgId) {
+        row.scrollIntoView({ behavior: "smooth", block: "center" });
+        row.classList.remove("msg-flash");
+        void row.offsetWidth;
+        row.classList.add("msg-flash");
+        return;
+      }
+    }
+  }
+
+  appendChatMessage(
+    sender: "me" | "partner",
+    text: string,
+    options?: { msgId?: string; replyTo?: ReplyPreview },
+  ): void {
     const row = document.createElement("div");
     row.className = `msg-row ${sender}`;
+    if (options?.msgId) {
+      row.dataset.msgId = options.msgId;
+    }
+
+    const wrap = document.createElement("div");
+    wrap.className = "msg-wrap";
 
     const bubble = document.createElement("div");
     bubble.className = "bubble";
-    // Security invariant (PRD Section 6): render chat messages strictly via textContent.
-    bubble.textContent = text;
 
-    row.appendChild(bubble);
+    if (options?.replyTo) {
+      bubble.appendChild(this.buildReplyQuote(options.replyTo));
+    }
+
+    const body = document.createElement("span");
+    // Security invariant (PRD Section 6): render chat messages strictly via textContent.
+    body.textContent = text;
+    bubble.appendChild(body);
+    wrap.appendChild(bubble);
+
+    if (options?.msgId) {
+      const replyPreview: ReplyPreview = {
+        id: options.msgId,
+        from: sender,
+        text: text.slice(0, MAX_REPLY_TEXT_CHARS),
+      };
+      wrap.appendChild(this.buildReplyTrigger(replyPreview));
+      this.attachSwipeToReply(row, wrap, replyPreview);
+    }
+
+    row.appendChild(wrap);
     this.messagesEl.appendChild(row);
     this.scrollToBottom();
   }
 
-  appendReactionMessage(sender: "me" | "partner", reactionId: ReactionId): void {
+  appendReactionMessage(
+    sender: "me" | "partner",
+    reactionId: ReactionId,
+    options?: { msgId?: string; replyTo?: ReplyPreview },
+  ): void {
     const row = document.createElement("div");
     row.className = `msg-row ${sender}`;
+    if (options?.msgId) {
+      row.dataset.msgId = options.msgId;
+    }
+
+    const wrap = document.createElement("div");
+    wrap.className = "msg-wrap";
 
     const card = document.createElement("div");
     card.className = "reaction-card";
+
+    if (options?.replyTo) {
+      card.appendChild(this.buildReplyQuote(options.replyTo));
+    }
 
     const glyph = document.createElement("span");
     glyph.className = `reaction-glyph rx-${reactionId}`;
@@ -970,7 +1216,19 @@ export class ChatUI {
 
     card.appendChild(glyph);
     card.appendChild(label);
-    row.appendChild(card);
+    wrap.appendChild(card);
+
+    if (options?.msgId) {
+      const replyPreview: ReplyPreview = {
+        id: options.msgId,
+        from: sender,
+        text: `${REACTION_GLYPHS[reactionId]} ${DICT[this.locale].reactions[reactionId]}`,
+      };
+      wrap.appendChild(this.buildReplyTrigger(replyPreview));
+      this.attachSwipeToReply(row, wrap, replyPreview);
+    }
+
+    row.appendChild(wrap);
     this.messagesEl.appendChild(row);
     this.scrollToBottom();
   }
@@ -1197,9 +1455,14 @@ export class ChatUI {
     this.agreeAge.addEventListener("change", onConsentChange);
 
     this.startBtn.addEventListener("click", () => {
-      if (this.canStart()) {
+      if (this.canStart() && !this.isHoneypotFilled()) {
         this.callbacks.onStart();
       }
+    });
+
+    this.replyCancelBtn.addEventListener("click", () => {
+      this.setReplyTarget(null);
+      this.callbacks.onReplyCancel();
     });
 
     this.actionBtn.addEventListener("click", () => {
@@ -1294,6 +1557,12 @@ export class ChatUI {
         if (!this.navDrawer.classList.contains("hidden")) {
           event.preventDefault();
           this.setMenuOpen(false);
+          return;
+        }
+        if (this.activeReply !== null) {
+          event.preventDefault();
+          this.setReplyTarget(null);
+          this.callbacks.onReplyCancel();
           return;
         }
         if (this.phase === "matched" && !this.reportDialog.open && !this.infoDialog.open) {
@@ -1569,6 +1838,16 @@ export class ChatUI {
       if (id && id in t.reactions) {
         el.textContent = t.reactions[id];
       }
+    }
+
+    const replyWhos = this.messagesEl.querySelectorAll<HTMLElement>("[data-reply-from]");
+    for (const el of replyWhos) {
+      el.textContent = el.dataset.replyFrom === "me" ? t.rpsYouLabel : t.rpsPartnerLabel;
+    }
+
+    if (this.activeReply) {
+      this.replyBarWho.textContent =
+        this.activeReply.from === "me" ? t.replyToMe : t.replyToPartner;
     }
 
     if (this.lastTttView) {

@@ -1,11 +1,13 @@
 import { ChatHub, INTERNAL_COUNTRY_HEADER, INTERNAL_IP_HASH_HEADER } from "./chat-hub";
 import {
+  applySecurityHeaders,
   cleanupOldReports,
   deleteBan,
   extractClientIp,
   extractCountry,
   getActiveBan,
   hashIp,
+  isLikelyBotRequest,
   isOriginAllowed,
   isValidIpHash,
   listReports,
@@ -28,24 +30,20 @@ export interface Env {
 
 const HUB_SINGLETON_NAME = "global";
 const DEV_IP_HASH_FALLBACK = "dev-local-ip-hash-secret";
-const DEFAULT_CONTACT_EMAIL = "abuse@chat-acak.example";
+const DEFAULT_CONTACT_EMAIL = "hananfijananto@gmail.com";
 
-const VALID_REPORT_REASONS: ReadonlySet<string> = new Set([
-  "harassment",
-  "sexual",
-  "underage",
-  "spam",
-  "other",
-]);
+const VALID_REPORT_REASONS: ReadonlySet<string> = new Set(["harassment", "sexual", "underage", "spam", "other"]);
 
 function jsonResponse(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-    },
-  });
+  return applySecurityHeaders(
+    new Response(JSON.stringify(data), {
+      status,
+      headers: {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    }),
+  );
 }
 
 async function handleAdminReports(request: Request, env: Env, url: URL): Promise<Response> {
@@ -80,11 +78,7 @@ async function handleAdminReports(request: Request, env: Env, url: URL): Promise
   return jsonResponse({ reports });
 }
 
-async function handleAdminDeleteBan(
-  request: Request,
-  env: Env,
-  ipHash: string,
-): Promise<Response> {
+async function handleAdminDeleteBan(request: Request, env: Env, ipHash: string): Promise<Response> {
   if (request.method !== "DELETE") {
     return jsonResponse({ error: "method_not_allowed" }, 405);
   }
@@ -140,11 +134,21 @@ export default {
         return new Response("Forbidden origin", { status: 403 });
       }
 
+      if (isLikelyBotRequest(request)) {
+        return jsonResponse({ error: "bot_blocked" }, 403);
+      }
+
       const clientIp = extractClientIp(request);
 
       if (env.TURNSTILE_SECRET && env.TURNSTILE_SECRET.trim().length > 0) {
         const token = url.searchParams.get("token");
-        const ok = await verifyTurnstile(token, clientIp, env.TURNSTILE_SECRET);
+        const ok = await verifyTurnstile(
+          token,
+          clientIp,
+          env.TURNSTILE_SECRET,
+          fetch,
+          url.hostname,
+        );
         if (!ok) {
           return jsonResponse({ error: "turnstile_failed" }, 403);
         }
@@ -155,10 +159,7 @@ export default {
 
       const activeBan = await getActiveBan(env.DB, ipHash);
       if (activeBan) {
-        return jsonResponse(
-          { error: "banned", expiresAt: activeBan.expires_at },
-          403,
-        );
+        return jsonResponse({ error: "banned", expiresAt: activeBan.expires_at }, 403);
       }
 
       const country = extractCountry(request);
@@ -182,7 +183,8 @@ export default {
       return stub.fetch(forwarded);
     }
 
-    return env.ASSETS.fetch(request);
+    const assetRes = await env.ASSETS.fetch(request);
+    return applySecurityHeaders(assetRes);
   },
 
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
